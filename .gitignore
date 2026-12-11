@@ -1,0 +1,25 @@
+# Photos and big data files stay on D:, never in git
+data/
+*.jpg
+*.JPG
+*.jpeg
+*.png
+*.zip
+*.part
+
+# Generated outputs (rebuild them with the scripts)
+photos.csv
+photo_info_cache.csv
+feral_test_sample.csv
+failures_*.csv
+predictions/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+feral-env/
+
+# Secrets
+.env
