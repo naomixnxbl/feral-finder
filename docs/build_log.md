@@ -24,3 +24,8 @@
 **Next**
 - Score SpeciesNet on QCIF, then run it on the test sample overnight.
 - Look at 50 photos it got wrong and note patterns.
+
+## 13 Dec 2026
+- Scored SpeciesNet on QCIF (8,000) and a 1,650-photo sample (ACTD, UNSW, WildObs): it catches 78–91% of feral animals with 0–0.7% false alarms; misses are mostly vague answers ("animal", "mammal").
+- Feral catch drops 8–10 points at night on ACTD and WildObs (foxes, rabbits, pigs), but not for cats; north Queensland natives are named correctly only 16% of the time.
+- Fixed the scorer (vague mixed groups like "rodent" no longer count as native; day vs night per animal) and wrote the Kaggle packer for run 1.

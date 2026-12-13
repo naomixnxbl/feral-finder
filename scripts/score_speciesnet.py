@@ -84,6 +84,23 @@ VAGUE = {"animal", "animals", "unknown", "mammalia", "mammal", "aves", "bird", "
          "class", "species", "no", "cv", "result"}
 FAMILY = {"felidae": "cat", "leporidae": "rabbit", "suidae": "pig", "canidae": "unsure",
           "bovidae": "other_introduced", "cervidae": "other_introduced"}
+# Groups that hold both native and introduced animals in Australia, or that don't live
+# here at all. An answer that stops at one of these without naming a species can't count
+# as a right "native" answer: "rodent" could be a native water rat or an introduced black
+# rat, and "carnivorous mammal" could be a cat, fox or dog.
+AMBIGUOUS = {"carnivora", "rodentia", "muridae", "rattus", "mus", "nesomyidae", "cricetidae",
+             "sciuridae", "galliformes", "phasianidae", "artiodactyla", "passeriformes",
+             "sturnidae", "passeridae", "turdidae", "columbiformes", "columbidae",
+             "anseriformes", "anatidae"}
+
+
+def vague_mixed_group(raw):
+    """True if SpeciesNet stopped above species level at a group from AMBIGUOUS.
+    Its class text is uuid;class;order;family;genus;species;common name."""
+    parts = [p.strip().lower() for p in raw.split(";")]
+    if len(parts) < 7 or parts[5]:  # not a taxonomy string, or a species is named
+        return False
+    return bool(set(parts[2:5]) & AMBIGUOUS)
 
 
 def answer_label(raw):
@@ -104,6 +121,8 @@ def answer_label(raw):
     for fam, l in FAMILY.items():
         if fam in words:
             return l
+    if vague_mixed_group(raw):
+        return "unsure"
     return "native"
 
 
@@ -213,6 +232,28 @@ def main():
             if rs:
                 ok = sum(r["pred"] == r["truth"] for r in rs)
                 say(f"  {d:<8} {len(rs):>6,} photos  {pct(ok, len(rs))} right")
+        say("  Per animal (how often it was right, by day and by night)")
+        for lab in LABELS:
+            rs = by_truth.get(lab)
+            if not rs:
+                continue
+            bits = []
+            for d in ["day", "night"]:
+                ds = [r for r in rs if r["daynight"] == d]
+                if ds:
+                    ok = sum(r["pred"] == lab for r in ds)
+                    bits.append(f"{d} {pct(ok, len(ds)).strip():>6} of {len(ds):>5,}")
+            if bits:
+                say(f"    {lab:<17} " + "   ".join(bits))
+        if feral_rows:
+            bits = []
+            for d in ["day", "night"]:
+                ds = [r for r in feral_rows if r["daynight"] == d]
+                if ds:
+                    c = sum(r["pred"] in FERAL for r in ds)
+                    bits.append(f"{d} {c:,}/{len(ds):,} = {pct(c, len(ds)).strip()}")
+            if bits:
+                say("  Feral animals caught:  " + "   ".join(bits))
 
     # ---- per original species (useful for QCIF)
     origs = Counter(r["orig"] for r in scored)
