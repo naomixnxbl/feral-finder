@@ -52,3 +52,14 @@
 **Next**
 - Export to ONNX and 8-bit; measure size, speed and accuracy lost (`shrink_model.py`).
 - Pi alert demo, then the upload-and-report website.
+
+## 23–24 Dec 2026: shrinking the model, and the web app
+- Exported run 2 (+200) to ONNX: identical answers on 1,200 test photos, about 3 times faster than PyTorch (13 ms vs 44 ms a photo on the laptop). The 8-bit version was 4.9 MB but only 34% right (vs 72%), so it isn't used.
+- Built a FastAPI web app: upload one photo or a zip of a whole camera card; MegaDetector finds the animal, the ONNX model names it, and a report lists feral alerts, photos to check by eye, and counts per animal and camera, with a CSV download.
+- *Problem:* a blurry night fox came out as "dog, 47% sure", so no alert. Added a "check by eye" list: under 60% sure, with a feral animal in its top two guesses, a photo goes to a human instead of passing quietly.
+- *Problem:* a zip's file names could point outside the upload folder. The app never unpacks zips; it reads each photo straight from the zip.
+- First test card (42 photos): no false alarms on dingoes or natives, 25 of 30 ferals flagged, but 3 of 6 pigs missed.
+- Added a Dockerfile, Docker Compose and GitHub Actions (tests plus a Docker build on every push).
+
+**Next**
+- Deploy on AWS; Pi alert demo when the Pi is back (4 Jan); a run 3 with Australian pig photos.

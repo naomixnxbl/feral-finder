@@ -1,10 +1,8 @@
-# The web app (on top of speciesnet, which brings MegaDetector and PyTorch)
+# The web app's own needs. The Dockerfile installs PyTorch (CPU) and speciesnet first,
+# which bring MegaDetector.
 fastapi
 uvicorn[standard]
 python-multipart
 onnxruntime
 numpy
 pillow
-# tests
-pytest
-httpx

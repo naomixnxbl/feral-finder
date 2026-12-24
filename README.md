@@ -4,7 +4,7 @@ Spotting feral animals (cats, foxes, rabbits and pigs) in Australian camera trap
 
 **Key result so far:** a small model trained in Victoria raised a false alarm on 55% of native animals in NSW. Adding just **50 labelled NSW photos** cut that to **9%** (200 photos: 5%), and its overall accuracy there rose from 40% to 82%, level with Google's SpeciesNet.
 
-**Status: work in progress (December 2026).** Data pipeline, SpeciesNet baseline and two rounds of training are done. Shrinking the model for the Pi, the Pi alert demo and the upload-and-report website are next.
+**Status: work in progress (December 2026).** Data pipeline, SpeciesNet baseline, two rounds of training, the shrunk model and the upload-and-report web app (with Docker) are done. The Raspberry Pi alert demo and the AWS deploy are next.
 
 ## The question
 
@@ -89,6 +89,18 @@ Same recipe as run 1, plus a few photos from UNSW cameras set aside for this (eq
 - **The cost:** with 200 photos, feral catches dropped a little (NSW 97% → 90%, WildObs 84% → 79%). Still to check whether some foxes are now called "dog".
 - **Still behind SpeciesNet on false alarms**, which stays near 0%.
 
+### Shrinking it for the Pi
+
+Run 2 (+200) exported with `scripts/shrink_model.py` and tested on 1,200 real test photos (laptop CPU, one photo at a time, classifier only):
+
+| Version | Size | ms per photo | Right | Same alert as original |
+|---|---|---|---|---|
+| PyTorch (original) | 16.4 MB | 43.8 | 71.5% | 100% |
+| ONNX | 16.1 MB | 13.3 | 71.5% | 100% |
+| ONNX 8-bit | 4.9 MB | 9.1 | 34.4% | 67.2% |
+
+ONNX gives identical answers about 3 times faster and needs no PyTorch, so the app and the Pi use it. 8-bit rounding broke this model (EfficientNet's squeeze-and-excite and Swish layers are known to suffer from it), so it isn't used.
+
 ### Limits
 
 - One training run per model, so differences of a few points may be luck.
@@ -110,7 +122,8 @@ Same recipe as run 1, plus a few photos from UNSW cameras set aside for this (eq
 | 8. Cut-off test | `scripts/confidence_cutoff.py` | Does alerting only when the model is sure cut false alarms? |
 | 9. Few-shot test | `scripts/pack_unsw_fewshot.py`, `kaggle/feral-run2-train.ipynb`, `scripts/few_shot_table.py` | Pick and cut out 50/200 UNSW photos, train run 2, make the 0/50/200 table. |
 | 10. Shrink | `scripts/shrink_model.py` | Export to ONNX and 8-bit; measure size, speed and accuracy lost. |
-| 11. Pi + app | coming next | Pi alert demo, upload-and-report website, AWS. |
+| 11. Web app | `app/`, `Dockerfile`, `docker-compose.yml` | Upload one photo or a zip of a whole camera card; get a report (see below). |
+| 12. Pi + AWS | coming next | Pi alert demo; deploy the web app on AWS. |
 
 ## Run it
 
@@ -128,6 +141,26 @@ python scripts/score_speciesnet.py /mnt/d/feral_data/predictions/qcif_speciesnet
 # after training on Kaggle (model files in a folder of your choice)
 python scripts/compare_with_speciesnet.py --run run1 --run-dir /path/to/run1
 python scripts/few_shot_table.py
+```
+
+## Web app
+
+Upload a single photo, or a zip of a whole camera card (one folder per camera), and get a report: feral alerts with the photos and boxes, a "check these by eye" list, counts per animal and per camera, and a CSV download.
+
+- **Pipeline per photo** (`app/pipeline.py`): MegaDetector finds the animal, the box is cut out exactly like the training crops, and the ONNX model names it.
+- **Feral alert** when the model is at least 60% sure it's a cat, fox, rabbit or pig. **Check by eye** when it's less sure and a feral animal is one of its two best guesses, so unsure foxes are flagged instead of passing quietly.
+- **Zips are never unpacked:** photos are read one at a time, so names inside a zip can't write files anywhere.
+- **Tests** (`tests/`) run with fake models, so they need no downloads, and run on GitHub Actions with a Docker build on every push.
+
+A first check on a 42-photo test card (6 photos per animal, from UNSW and WildObs test cameras): no false alarms on the 12 dingoes and natives; 25 of 30 feral animals flagged (18 alerts and 7 to check); 3 of 6 pigs missed (called native); about 2.6 seconds a photo on a laptop CPU, mostly MegaDetector. Too small a sample for firm numbers, but it shows the weak spot: pigs.
+
+```bash
+# with Docker (needs feral_fp32.onnx + classes.json from shrink_model.py)
+docker compose up --build        # then open http://localhost:8000
+
+# or straight from your Python environment
+pip install -r requirements-app.txt
+uvicorn app.main:app --reload
 ```
 
 ## Build log

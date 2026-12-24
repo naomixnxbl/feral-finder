@@ -1,0 +1,14 @@
+.git
+.github
+**/__pycache__
+*.pyc
+*.zip
+*.onnx
+*.pt
+feral-env
+.venv
+data
+docs
+kaggle
+scripts
+tests

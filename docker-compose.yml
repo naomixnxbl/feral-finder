@@ -1,0 +1,20 @@
+# Start:  docker compose up --build      Stop: Ctrl+C, or  docker compose down
+# Then open http://localhost:8000
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      FERAL_UNSURE_BELOW: "0.6"
+    volumes:
+      # your model (feral_fp32.onnx + classes.json), read-only
+      - ${FERAL_MODEL_DIR:-/mnt/d/feral_data/results/run2/run2/run2_200}:/models:ro
+      # MegaDetector's weights, downloaded once by SpeciesNet and reused
+      - ${KAGGLEHUB_CACHE:-${HOME}/.cache/kagglehub}:/cache/kagglehub
+      # uploaded zips and their reports, kept between restarts
+      - jobs:/data/jobs
+    restart: unless-stopped
+
+volumes:
+  jobs:
