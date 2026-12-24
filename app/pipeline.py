@@ -10,6 +10,7 @@ MegaDetector still uses PyTorch.
 """
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -20,6 +21,7 @@ FERAL = {"cat", "fox", "rabbit", "pig"}
 PAD = 0.10              # margin around the box, same as the training crops
 MAX_SIDE = 320          # crops are shrunk to this, same as the training crops
 BOX_THRESHOLD = 0.2     # ignore boxes MegaDetector is less sure of (its usual cut-off)
+UNSURE_BELOW = float(os.environ.get("FERAL_UNSURE_BELOW", "0.6"))   # below this, a human should look
 DEFAULT_MODEL_DIR = "/mnt/d/feral_data/results/run2/run2/run2_200"
 
 
@@ -80,11 +82,12 @@ class Classifier:
                                             providers=["CPUExecutionProvider"])
 
     def __call__(self, crop):
+        """The model's two best guesses: [(animal, probability), (animal, probability)]."""
         logits = self.session.run(None, {"image": to_input(crop, self.size, self.mean, self.std)})[0][0]
         p = np.exp(logits - logits.max())
         p /= p.sum()
-        k = int(p.argmax())
-        return self.classes[k], float(p[k])
+        top = np.argsort(p)[::-1][:2]
+        return [(self.classes[k], float(p[k])) for k in top]
 
 
 class Detector:
@@ -100,23 +103,42 @@ class Detector:
         return out.get("detections") or []
 
 
+def verdict(animal, conf, second):
+    """What a ranger should do with this photo.
+
+    feral alert  the model is sure it's a cat, fox, rabbit or pig
+    check        it's unsure, and a feral animal is one of its two guesses: a human should look
+    ok           an animal that isn't feral (native or dog)
+    empty        MegaDetector found no animal
+    """
+    if animal == "blank":
+        return "empty"
+    if conf < UNSURE_BELOW and (animal in FERAL or second in FERAL):
+        return "check"
+    return "feral alert" if animal in FERAL else "ok"
+
+
 class Pipeline:
     def __init__(self, detector, classifier):
         self.detector, self.classifier = detector, classifier
+        self._lock = threading.Lock()      # one photo at a time through the models
 
     def analyse(self, im):
         t0 = time.perf_counter()
         im = ImageOps.exif_transpose(im).convert("RGB")
-        found = best_box(self.detector(im))
-        crop = cut(im, found[1]) if found else None
-        if crop is None:
-            animal, conf = "blank", None
-        else:
-            animal, conf = self.classifier(crop)
+        with self._lock:
+            found = best_box(self.detector(im))
+            crop = cut(im, found[1]) if found else None
+            guesses = self.classifier(crop) if crop is not None else [("blank", None)]
+        (animal, conf), (second, conf2) = guesses[0], (guesses[1] if len(guesses) > 1 else (None, None))
+        result = verdict(animal, conf, second)
         return {
+            "result": result,
             "animal": animal,
             "confidence": None if conf is None else round(conf, 3),
-            "feral_alert": animal in FERAL,
+            "second": second,
+            "second_confidence": None if conf2 is None else round(conf2, 3),
+            "feral_alert": result == "feral alert",
             "box": [round(v, 4) for v in found[1]] if crop is not None else None,
             "box_confidence": round(found[0], 3) if crop is not None else None,
             "seconds": round(time.perf_counter() - t0, 2),

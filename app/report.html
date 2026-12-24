@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feral Finder report</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 980px; margin: 32px auto; padding: 0 16px; color: #1d2a22; }
+  a { color: #2f6b3f; }
+  h1 { margin-bottom: 2px; }
+  h2 { font-size: 19px; margin: 32px 0 8px; }
+  .muted { color: #5b6b60; font-size: 14px; }
+  .bar { height: 10px; background: #e3ebe5; border-radius: 5px; overflow: hidden; margin: 10px 0; }
+  .bar div { height: 100%; width: 0; background: #2f6b3f; transition: width .4s; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0; }
+  .tile { background: #eef4ef; border-radius: 8px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 28px; }
+  .tile.alert { background: #fdecec; }
+  .tile.check { background: #fff3e0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e3ebe5; }
+  th { color: #5b6b60; font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .card { font-size: 13px; }
+  .photo { position: relative; }
+  .photo img { width: 100%; display: block; border-radius: 6px; background: #e3ebe5; min-height: 120px; }
+  .box { position: absolute; box-sizing: border-box; border: 2px solid #e5484d; border-radius: 2px; }
+  .check .box { border-color: #f08c00; border-style: dashed; }
+  .card .name { color: #5b6b60; word-break: break-all; }
+  .button { display: inline-block; padding: 8px 16px; border-radius: 6px; background: #2f6b3f; color: white; text-decoration: none; }
+</style>
+</head>
+<body>
+  <p><a href="/">← Feral Finder</a></p>
+  <h1>Camera card report</h1>
+  <div class="muted" id="sub">Loading…</div>
+  <div id="progress"><div class="bar"><div id="fill"></div></div><div class="muted" id="count"></div></div>
+  <div id="report" hidden>
+    <div class="tiles" id="tiles"></div>
+    <p><a class="button" id="csv" href="#">Download CSV</a> <span class="muted">One row per photo, for Excel.</span></p>
+    <h2>Animals</h2>
+    <table id="animals"></table>
+    <h2>By camera</h2>
+    <p class="muted">Each folder in the zip counts as one camera.</p>
+    <table id="cameras"></table>
+    <h2 id="alerts-h">Feral alerts</h2>
+    <div class="grid" id="alerts"></div>
+    <h2 id="check-h">Check these by eye</h2>
+    <p class="muted">The model wasn't sure, and one of its two guesses is a feral animal.</p>
+    <div class="grid check" id="check"></div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const pct = (x) => x == null ? "" : Math.round(x * 100) + "%";
+  const job = location.pathname.split("/").pop();
+  const SHOW = 60;   // photos shown per gallery; the rest are in the CSV
+
+  function cards(list, kind) {
+    const html = list.slice(0, SHOW).map((p) => {
+      const [x, y, w, h] = p.box || [0, 0, 0, 0];
+      const label = kind === "check" ? `${esc(p.animal)} ${pct(p.confidence)} or ${esc(p.second)} ${pct(p.second_confidence)}`
+                                     : `${esc(p.animal)} · ${pct(p.confidence)} sure`;
+      return `<div class="card"><div class="photo"><img loading="lazy" src="/api/jobs/${job}/photos/${p.n}" alt="">` +
+        `<div class="box" style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"></div></div>` +
+        `<b>${label}</b><div class="name">${esc(p.file)}${p.taken ? " · " + esc(p.taken) : ""}</div></div>`;
+    }).join("");
+    return html + (list.length > SHOW ? `<p class="muted">…and ${list.length - SHOW} more in the CSV.</p>` : "");
+  }
+
+  function show(s) {
+    const sum = s.summary, photos = s.photos;
+    $("sub").textContent = `${s.zip || "Upload"} · ${sum.photos.toLocaleString()} photos · checked in ${Math.round(sum.seconds)} s`;
+    $("progress").hidden = true; $("report").hidden = false;
+    $("csv").href = `/api/jobs/${job}/results.csv`;
+    const tile = (n, text, cls = "") => `<div class="tile ${cls}"><b>${n.toLocaleString()}</b>${text}</div>`;
+    $("tiles").innerHTML = tile(sum.feral_alerts, "feral alerts", "alert") + tile(sum.to_check, "to check by eye", "check") +
+      tile(sum.with_animal, "photos with an animal") + tile(sum.empty, "empty photos") +
+      (sum.unreadable ? tile(sum.unreadable, "couldn't be opened") : "");
+    const feral = new Set(["cat", "fox", "rabbit", "pig"]);
+    const rows = Object.entries(sum.animals)
+      .map(([a, n]) => `<tr><td>${esc(a)}${feral.has(a) ? " (feral)" : ""}</td><td class="num">${n}</td></tr>`).join("");
+    $("animals").innerHTML = "<tr><th>Animal (model's best guess)</th><th class='num'>Photos</th></tr>" +
+      (rows || "<tr><td>No animals found</td><td></td></tr>");
+    $("cameras").innerHTML = "<tr><th>Camera (folder)</th><th class='num'>Photos</th><th class='num'>With an animal</th>" +
+      "<th class='num'>Feral alerts</th><th class='num'>To check</th><th>Seen</th></tr>" +
+      sum.cameras.map((c) => `<tr><td>${esc(c.camera)}</td><td class="num">${c.photos || 0}</td><td class="num">${c.animals || 0}</td>` +
+        `<td class="num">${c.alerts || 0}</td><td class="num">${c.check || 0}</td>` +
+        `<td>${Object.entries(c.seen).map(([a, n]) => esc(a) + " " + n).join(", ")}</td></tr>`).join("");
+    const alerts = photos.filter((p) => p.result === "feral alert");
+    const check = photos.filter((p) => p.result === "check");
+    $("alerts").innerHTML = alerts.length ? cards(alerts, "alert") : "<p class='muted'>None.</p>";
+    $("check").innerHTML = check.length ? cards(check, "check") : "<p class='muted'>None.</p>";
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch(`/api/jobs/${job}`);
+      const s = await res.json();
+      if (!res.ok) throw new Error(s.detail || "Something went wrong");
+      if (s.status === "done") return show(s);
+      if (s.status === "failed") throw new Error(s.error || "The check failed");
+      $("sub").textContent = (s.zip || "Upload") + " · checking photos (about 2–3 seconds each)…";
+      $("fill").style.width = (100 * s.done / s.total) + "%";
+      $("count").textContent = `${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`;
+      setTimeout(poll, 1500);
+    } catch (err) {
+      $("sub").textContent = "Problem: " + err.message;
+    }
+  }
+  poll();
+</script>
+</body>
+</html>

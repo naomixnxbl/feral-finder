@@ -1,24 +1,32 @@
-"""Feral finder web app, piece 1: upload one camera-trap photo, see what animal is in it.
+"""Feral finder web app: check one camera-trap photo, or a whole zip of them with a report.
 
 Run it (from the repo folder):
     uvicorn app.main:app --reload
 then open http://localhost:8000
 
-The model folder comes from the FERAL_MODEL_DIR environment variable
-(default: run 2 +200 on your D: drive).
+Settings (environment variables):
+    FERAL_MODEL_DIR     folder with feral_fp32.onnx and classes.json (default: run 2 +200 on D:)
+    FERAL_JOBS_DIR      where uploaded zips and their results go (default: ~/feral_jobs)
+    FERAL_UNSURE_BELOW  below this confidence, a photo that might be feral goes on the "check" list (0.6)
 """
 import io
+import mimetypes
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
 from PIL import Image, UnidentifiedImageError
 
+from .jobs import Jobs
 from .pipeline import load_pipeline
 
 MAX_MB = 30
-PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+HERE = Path(__file__).parent
+PAGE = (HERE / "page.html").read_text(encoding="utf-8")
+REPORT = (HERE / "report.html").read_text(encoding="utf-8")
+JOBS = Jobs(os.environ.get("FERAL_JOBS_DIR", str(Path.home() / "feral_jobs")))
 
 
 @asynccontextmanager
@@ -58,3 +66,53 @@ def analyse_photo(file: UploadFile = File(...), pipeline=Depends(get_pipeline)):
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "That file isn't a photo I can open (try a .jpg).")
     return {"filename": file.filename, **pipeline.analyse(im)}
+
+
+# ---------------------------------------------------------------- a whole zip
+@app.post("/api/zip")
+def upload_zip(background: BackgroundTasks, file: UploadFile = File(...), pipeline=Depends(get_pipeline)):
+    try:
+        job_id, names = JOBS.new(file.file, file.filename or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    background.add_task(JOBS.run, job_id, names, pipeline)   # runs after this reply
+    return {"job": job_id, "photos": len(names), "report": f"/report/{job_id}"}
+
+
+def _job_or_404(job_id):
+    try:
+        return JOBS.state(job_id)
+    except KeyError:
+        raise HTTPException(404, "No such job.")
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    state = _job_or_404(job_id)
+    out = dict(state)
+    if state["status"] == "done":
+        out["photos"] = JOBS.photos(job_id)
+    return out
+
+
+@app.get("/api/jobs/{job_id}/results.csv")
+def job_csv(job_id: str):
+    _job_or_404(job_id)
+    return Response(JOBS.csv_text(job_id), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="feral_finder_{job_id}.csv"'})
+
+
+@app.get("/api/jobs/{job_id}/photos/{n}")
+def job_photo(job_id: str, n: int):
+    _job_or_404(job_id)
+    try:
+        name, data = JOBS.photo_bytes(job_id, n)
+    except KeyError:
+        raise HTTPException(404, "No such photo.")
+    return Response(data, media_type=mimetypes.guess_type(name)[0] or "image/jpeg")
+
+
+@app.get("/report/{job_id}", response_class=HTMLResponse)
+def report_page(job_id: str):
+    _job_or_404(job_id)
+    return REPORT

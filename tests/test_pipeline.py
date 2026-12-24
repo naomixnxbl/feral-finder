@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from app.pipeline import FERAL, Pipeline, best_box, cut, to_input
+from app.pipeline import FERAL, Pipeline, best_box, cut, to_input, verdict
 
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 
@@ -49,17 +49,27 @@ class FakeDetector:
 
 def test_pipeline_names_the_animal():
     p = Pipeline(FakeDetector([{"category": "1", "conf": 0.8, "bbox": [0.2, 0.2, 0.3, 0.3]}]),
-                 lambda crop: ("fox", 0.91))
+                 lambda crop: [("fox", 0.91), ("dog", 0.05)])
     r = p.analyse(Image.new("RGB", (800, 600)))
     assert r["animal"] == "fox" and r["feral_alert"] and r["confidence"] == 0.91
+    assert r["result"] == "feral alert" and r["second"] == "dog"
     assert r["box"] == [0.2, 0.2, 0.3, 0.3]
 
 
 def test_pipeline_no_animal_is_blank():
-    p = Pipeline(FakeDetector([]), lambda crop: ("fox", 0.9))
+    p = Pipeline(FakeDetector([]), lambda crop: [("fox", 0.9), ("dog", 0.1)])
     r = p.analyse(Image.new("RGB", (800, 600)))
-    assert r["animal"] == "blank" and not r["feral_alert"] and r["box"] is None
+    assert r["animal"] == "blank" and r["result"] == "empty" and not r["feral_alert"] and r["box"] is None
 
 
 def test_dog_and_native_never_alert():
     assert "dog" not in FERAL and "native" not in FERAL
+
+
+def test_verdicts():
+    assert verdict("fox", 0.9, "dog") == "feral alert"
+    assert verdict("dog", 0.97, "fox") == "ok"
+    assert verdict("dog", 0.47, "fox") == "check"        # the blurry night fox
+    assert verdict("fox", 0.5, "native") == "check"       # unsure feral: a human looks, no alert
+    assert verdict("native", 0.4, "dog") == "ok"          # unsure, but neither guess is feral
+    assert verdict("blank", None, None) == "empty"
