@@ -1,0 +1,10 @@
+# The web app (on top of speciesnet, which brings MegaDetector and PyTorch)
+fastapi
+uvicorn[standard]
+python-multipart
+onnxruntime
+numpy
+pillow
+# tests
+pytest
+httpx

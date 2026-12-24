@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feral Finder</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; color: #1d2a22; }
+  h1 { margin-bottom: 4px; }
+  .sub { color: #5b6b60; margin-top: 0; }
+  form { margin: 24px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { padding: 8px 18px; border: 0; border-radius: 6px; background: #2f6b3f; color: white; font-size: 15px; cursor: pointer; }
+  button:disabled { background: #9bb3a2; cursor: default; }
+  .photo { position: relative; display: inline-block; max-width: 100%; }
+  .photo img { max-width: 100%; display: block; border-radius: 6px; }
+  .box { position: absolute; border: 3px solid #f2c94c; border-radius: 3px; display: none; }
+  .box.alert { border-color: #e5484d; }
+  .result { margin: 16px 0; padding: 14px 16px; border-radius: 8px; background: #eef4ef; display: none; }
+  .result.alert { background: #fdecec; }
+  .result b { font-size: 20px; }
+  .muted { color: #5b6b60; font-size: 14px; }
+</style>
+</head>
+<body>
+  <h1>Feral Finder</h1>
+  <p class="sub">Upload a camera-trap photo. It finds the animal and says whether it's feral (cat, fox, rabbit or pig).</p>
+
+  <form id="form">
+    <input type="file" id="file" accept="image/*" required>
+    <button id="go" type="submit">Check photo</button>
+  </form>
+
+  <div class="result" id="result"></div>
+  <div class="photo"><img id="img" alt=""><div class="box" id="box"></div></div>
+
+<script>
+  const form = document.getElementById("form"), file = document.getElementById("file"),
+        go = document.getElementById("go"), img = document.getElementById("img"),
+        box = document.getElementById("box"), result = document.getElementById("result");
+
+  file.addEventListener("change", () => {
+    box.style.display = "none"; result.style.display = "none";
+    if (file.files[0]) img.src = URL.createObjectURL(file.files[0]);
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!file.files[0]) return;
+    go.disabled = true; go.textContent = "Checking…";
+    result.className = "result"; result.style.display = "block"; result.textContent = "Looking for animals…";
+    try {
+      const body = new FormData(); body.append("file", file.files[0]);
+      const res = await fetch("/api/photo", { method: "POST", body });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.detail || "Something went wrong");
+      if (r.animal === "blank") {
+        result.innerHTML = "<b>No animal found</b><div class='muted'>MegaDetector didn't find an animal it was sure about.</div>";
+        box.style.display = "none";
+      } else {
+        const pct = Math.round(r.confidence * 100);
+        result.className = "result" + (r.feral_alert ? " alert" : "");
+        result.innerHTML = `<b>${r.feral_alert ? "🚨 Feral alert: " : ""}${r.animal}</b> (${pct}% sure)` +
+          `<div class='muted'>Box found with ${Math.round(r.box_confidence * 100)}% confidence · took ${r.seconds} s</div>`;
+        const [x, y, w, h] = r.box;
+        Object.assign(box.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%",
+                                   height: h * 100 + "%", display: "block" });
+        box.className = "box" + (r.feral_alert ? " alert" : "");
+      }
+    } catch (err) {
+      result.innerHTML = "<b>Couldn't check that photo</b><div class='muted'>" + err.message + "</div>";
+    }
+    go.disabled = false; go.textContent = "Check photo";
+  });
+</script>
+</body>
+</html>
